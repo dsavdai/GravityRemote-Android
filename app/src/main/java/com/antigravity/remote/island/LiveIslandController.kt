@@ -97,7 +97,7 @@ internal class LiveIslandController(
     internal fun update(input: Input) {
         val last = previous
         previous = input
-        // 仅在断连重连或切换主机时重置自动收起标记，重新展示一次 15 秒已连接卡片。
+        // 仅在断连重连或切换主机时重置自动收起标记，重新展示一次 10 秒已连接卡片。
         if (last != null && (input.online != last.online || last.host != input.host)) {
             clearDismissal()
         }
@@ -109,7 +109,7 @@ internal class LiveIslandController(
                 dismissed = input.tasks.mapTo(mutableSetOf()) { it.id }
             }
         }
-        // 活跃任务全部完成：直接下岛，不回到常驻连接态，也不再重放 15 秒已连接卡片。
+        // 活跃任务全部完成：直接下岛，不回到常驻连接态，也不再重放 10 秒已连接卡片。
         if (last != null && last.tasks.isNotEmpty() && input.tasks.isEmpty()) {
             connectionAutoHidden = true
         }
@@ -125,13 +125,15 @@ internal class LiveIslandController(
             }
             paused -> stop()
             input.tasks.isNotEmpty() -> publish(IslandContent.from(input.tasks), input.foreground)
-            input.online -> when {
-                input.connecting -> publish(IslandContent.connection(input.hostLabel, true), input.foreground)
-                connectionAutoHidden -> stop()
-                else -> {
-                    publish(IslandContent.connection(input.hostLabel, false), input.foreground)
-                    if (content.value != null) scheduleAutoHide()
-                }
+            !input.online -> stop()
+            input.connecting -> {
+                cancelAutoHide()
+                connectionAutoHidden = false
+                publish(IslandContent.connection(input.hostLabel, true), input.foreground)
+            }
+            input.health is ConnectionHealth.Connected && !connectionAutoHidden -> {
+                publish(IslandContent.connection(input.hostLabel, false), input.foreground)
+                if (content.value != null) scheduleAutoHide()
             }
             else -> stop()
         }
@@ -199,6 +201,6 @@ internal class LiveIslandController(
 
     companion object {
         /** 已连接卡片停留时长，超时自动下岛。 */
-        internal const val CONNECTED_LINGER_MS = 15_000L
+        internal const val CONNECTED_LINGER_MS = 10_000L
     }
 }

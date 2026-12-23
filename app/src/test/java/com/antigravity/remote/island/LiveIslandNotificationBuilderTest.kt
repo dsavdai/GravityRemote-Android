@@ -2,10 +2,16 @@ package com.antigravity.remote.island
 
 import android.app.Notification
 import android.app.NotificationManager
+import androidx.compose.runtime.snapshots.Snapshot
+import com.antigravity.remote.service.NetworkSnapshot
+import com.antigravity.remote.state.AppState
 import com.antigravity.remote.model.ConnectionHealth
 import com.antigravity.remote.BuildConfig
 import com.antigravity.remote.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,8 +25,8 @@ class LiveIslandNotificationBuilderTest {
     fun appIdentityAndVersionMatchRelease() {
         val context = RuntimeEnvironment.getApplication()
         assertEquals("Remote", context.getString(R.string.app_name))
-        assertEquals(19, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.10", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.11", BuildConfig.VERSION_NAME)
     }
 
     @Test @Config(sdk = [36])
@@ -79,9 +85,60 @@ class LiveIslandNotificationBuilderTest {
         assertNull(island.content.value)
     }
 
-    // 已连接卡片只停留 15 秒；任务态接管后不再回到常驻连接态。
     @Test @Config(sdk = [36])
-    fun connectedIslandCollapsesAfter15sAndTasksTakeOver() = kotlinx.coroutines.test.runTest {
+    fun offlineDismissesImmediatelyAndReconnectGetsItsOwnTimer() = kotlinx.coroutines.test.runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val island = LiveIslandController(context, AppState(context), this)
+        val connected = LiveIslandController.Input("host", emptyList(), true, true, false,
+            ConnectionHealth.Connected(), "DESKTOP-NLHR13P")
+        island.update(connected)
+        delay(5_000)
+        island.update(connected.copy(health = ConnectionHealth.Offline("断开")))
+        assertNull(island.content.value)
+        island.update(connected)
+        delay(5_001)
+        assertEquals("已连接到 DESKTOP-NLHR13P", island.content.value?.body)
+        island.update(connected.copy(health = ConnectionHealth.Reconnecting(1)))
+        val pending = IslandContent("远程", "Remote", "正在连接到 DESKTOP-NLHR13P")
+        assertEquals(pending, island.content.value)
+        delay(10_001)
+        assertEquals(pending, island.content.value)
+        island.update(connected)
+        delay(9_999)
+        assertEquals("已连接到 DESKTOP-NLHR13P", island.content.value?.body)
+        delay(2)
+        assertNull(island.content.value)
+    }
+
+    @Test @Config(sdk = [33])
+    fun failedBackgroundProbeClearsConnectedIsland() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+            // Refuse subsequent data requests and the next health probe.
+            repeat(20) { server.enqueue(MockResponse().setResponseCode(401)) }
+            context.getSharedPreferences("antigravity_remote_prefs_v1", 0).edit()
+                .putString("hosts.v2", """[{"id":"host","name":"PC","baseURLString":"${server.url("/")}"}]""")
+                .apply()
+            val state = AppState(context)
+            state.networkSnapshot = NetworkSnapshot(isConnected = true)
+            state.island.refreshPermissions()
+            state.connectActiveHost()
+            Snapshot.sendApplyNotifications()
+            assertEquals("已连接到 PC", state.island.content.value?.body)
+            state.handleForegroundChange(false)
+            state.refreshIslandInBackground()
+            Snapshot.sendApplyNotifications()
+            assertTrue(state.directHealth is ConnectionHealth.Offline)
+            assertNull(state.island.content.value)
+        }
+    }
+
+    // 已连接卡片只停留 10 秒；任务态接管后不再回到常驻连接态。
+    @Test @Config(sdk = [36])
+    fun connectedIslandCollapsesAfter10sAndTasksTakeOver() = kotlinx.coroutines.test.runTest {
+        assertEquals(10_000L, LiveIslandController.CONNECTED_LINGER_MS)
         val context = RuntimeEnvironment.getApplication()
         val island = LiveIslandController(context, com.antigravity.remote.state.AppState(context), this)
         val connected = LiveIslandController.Input("host", emptyList(), true, true, false,
@@ -104,7 +161,7 @@ class LiveIslandNotificationBuilderTest {
         delay(LiveIslandController.CONNECTED_LINGER_MS * 2)
         assertNull(island.content.value)
 
-        // 断连重连才重新展示一次 15 秒已连接卡片。
+        // 断连重连才重新展示一次 10 秒已连接卡片。
         island.update(connected.copy(health = ConnectionHealth.Offline("断开")))
         island.update(connected)
         assertEquals("已连接到 PC", island.content.value?.body)

@@ -952,8 +952,9 @@ class AppState(private val context: Context) {
         activeConnectToken = connectToken
         isConnecting = true
         try {
-            if (!silent && !directHealth.isConnected) {
-                directHealth = ConnectionHealth.Connecting
+            if (!directHealth.isConnected || forcePreempt) {
+                directHealth = if (directHealth is ConnectionHealth.Idle) ConnectionHealth.Connecting
+                    else ConnectionHealth.Reconnecting(consecutiveOfflineChecks + 1)
             }
             val authToken = token(host)
 
@@ -1093,7 +1094,7 @@ class AppState(private val context: Context) {
                 val (lanHealth, ms) = withContext(Dispatchers.IO) {
                     apiClient.checkHealth(lanURL, authToken, 1.8)
                 }
-                if (selectedHostId == hostId && connectionGeneration == expectedGen) {
+                if (selectedHostId == hostId && connectionGeneration == expectedGen && directHealth.isConnected) {
                     resolvedBaseURL = lanURL
                     activeEndpointKind = "局域网"
                     hostHealthSummary = lanHealth
@@ -1336,9 +1337,6 @@ class AppState(private val context: Context) {
             }
             if (activeConversationId == null) {
                 activeConversationId = (conversations.firstOrNull { !it.isArchived } ?: conversations.firstOrNull())?.id
-            }
-            if (!directHealth.isConnected) {
-                directHealth = ConnectionHealth.Connected(null)
             }
         } catch (c: CancellationException) {
             throw c
@@ -3404,16 +3402,21 @@ class AppState(private val context: Context) {
     }
 
     private fun handleNetworkChange(snap: NetworkSnapshot) {
-        if (!preferences.autoReconnect) return
-        if (snap.isConnected) {
-            if (selectedHost != null) {
-                consecutiveOfflineChecks = 0
-                scope.launch { connectActiveHost(silent = true) }
-            }
-        } else if (selectedHost != null) {
-            isAntigravityOnline = false
-            directHealth = ConnectionHealth.Offline("无网络连接")
+        if (selectedHost == null) return
+        if (!snap.isConnected) {
+            markNetworkLost()
+        } else if (preferences.autoReconnect) {
+            consecutiveOfflineChecks = 0
+            scope.launch { connectActiveHost(silent = true) }
         }
+    }
+
+    private fun markNetworkLost() {
+        // Ignore probes started before the network disappeared.
+        activeConnectToken = null
+        isConnecting = false
+        isAntigravityOnline = false
+        directHealth = ConnectionHealth.Offline("无网络连接")
     }
 
     private fun nextSyncIntervalMs(): Long {
@@ -3430,8 +3433,44 @@ class AppState(private val context: Context) {
         return if (hasRunning || viewingConversationId != null) 2_000L else 4_000L
     }
 
+    private suspend fun pollHostHealth(): Pair<BridgeHealthResponse, Int>? {
+        val host = selectedHost ?: return null
+        val baseURL = effectiveBaseURL ?: return null
+        val generation = connectionGeneration
+        val previousHealth = directHealth
+        if (!previousHealth.isConnected || isConnecting) return null
+        fun stillCurrent() = selectedHostId == host.id && connectionGeneration == generation &&
+            effectiveBaseURL == baseURL && directHealth === previousHealth && !isConnecting
+
+        val result = try {
+            val timeout = if (activeEndpointKind == "外网远程") 5.0 else 2.5
+            apiClient.checkHealth(baseURL, token(host), timeout)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            if (!stillCurrent()) return null
+            isAntigravityOnline = false
+            if (isSceneActive && preferences.autoReconnect && networkSnapshot.isConnected) {
+                directHealth = ConnectionHealth.Reconnecting(consecutiveOfflineChecks + 1)
+                connectActiveHost(silent = true)
+            } else {
+                consecutiveOfflineChecks += 1
+                directHealth = ConnectionHealth.Offline("连接已断开")
+            }
+            return null
+        }
+        return result.takeIf { stillCurrent() }
+    }
+
     internal suspend fun refreshIslandInBackground() {
-        if (isSceneActive || !networkSnapshot.isConnected || selectedHost == null) return
+        if (isSceneActive || selectedHost == null) return
+        if (!networkSnapshot.isConnected) {
+            markNetworkLost()
+            return
+        }
+        // Silent data refreshes absorb errors. Probe the host before refreshing tasks.
+        if (directHealth.isConnected && pollHostHealth() == null) return
+        if (isConnecting || isSceneActive) return
         // Share the host-generation checks, conditional requests and cancellation of the UI client.
         coroutineScope {
             launch { refreshStudioOverview(silent = true) }
@@ -3445,7 +3484,7 @@ class AppState(private val context: Context) {
             while (isActive) {
                 delay(nextSyncIntervalMs())
                 if (!isActive) break
-                val host = selectedHost ?: continue
+                if (selectedHost == null) continue
                 if (!isSceneActive || !networkSnapshot.isConnected) continue
 
                 if (!directHealth.isConnected) {
@@ -3455,16 +3494,8 @@ class AppState(private val context: Context) {
                     continue
                 }
 
-                val baseURL = effectiveBaseURL ?: continue
-                val authToken = token(host)
-                val expectedHostId = host.id
-                val expectedConnGen = connectionGeneration
-
                 try {
-                    val timeout = if (activeEndpointKind == "外网远程") 5.0 else 2.5
-                    val (health, ms) = apiClient.checkHealth(baseURL, authToken, timeout)
-                    if (selectedHostId != expectedHostId || connectionGeneration != expectedConnGen) continue
-
+                    val (health, ms) = pollHostHealth() ?: continue
                     hostHealthSummary = health
                     directHealth = ConnectionHealth.Connected(ms)
                     consecutiveOfflineChecks = 0
@@ -3510,14 +3541,7 @@ class AppState(private val context: Context) {
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
-                    if (selectedHostId != expectedHostId) continue
-                    if (preferences.autoReconnect) {
-                        connectActiveHost(silent = true)
-                    } else {
-                        consecutiveOfflineChecks += 1
-                        isAntigravityOnline = false
-                        directHealth = ConnectionHealth.Offline("连接已断开")
-                    }
+                    // Data refresh failures alone do not invalidate a successful health probe.
                 }
             }
         }
