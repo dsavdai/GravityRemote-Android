@@ -201,8 +201,13 @@ data class RemoteConversation(
     val id: String,
     val metadata: ConversationMetadata? = null,
     val annotations: ConversationAnnotations? = null,
-    val state: ConversationState? = null
+    val state: ConversationState? = null,
+    val engine: String? = null,
+    val dshSessionId: String? = null
 ) {
+    val isDshEngine: Boolean
+        get() = engine == "dsh" || metadata?.tags?.contains("engine:dsh") == true
+
     val displayTitle: String
         get() {
             val t = annotations?.title?.trim()
@@ -320,7 +325,9 @@ data class CreateConversationRequest(
     val title: String? = null,
     val model: String? = null,
     val tags: List<String>? = null,
-    val prompt: List<CreateConversationPromptItem>? = null
+    val prompt: List<CreateConversationPromptItem>? = null,
+    val engine: String? = null,
+    val dshSessionId: String? = null
 )
 
 @Serializable
@@ -890,7 +897,8 @@ data class ChatMessage(
     val turnDiff: TurnDiffSummary? = null,
     val media: List<UserMediaItem> = emptyList(),
     val focusText: String? = null,
-    val isWorkingPlaceholder: Boolean = false
+    val isWorkingPlaceholder: Boolean = false,
+    val usage: Map<String, Long>? = null
 ) {
     val hasVisibleAssistantContent: Boolean
         get() = content.isNotEmpty() ||
@@ -954,7 +962,9 @@ data class StreamEventPayload(
     val planSteps: List<PlanChecklistItem>? = null,
     val runState: String? = null,
     val model: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val usage: Map<String, Long>? = null,
+    val dshSessionId: String? = null
 )
 
 @Serializable

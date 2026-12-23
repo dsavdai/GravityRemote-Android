@@ -63,6 +63,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -159,6 +162,9 @@ fun NativeChatScreen(
 
     val liveConversation = appState.conversations.firstOrNull { it.id == conversationId }
         ?: RemoteConversation(id = conversationId)
+    var selectDsh by remember(initialConversationId) { mutableStateOf(false) }
+    val isDsh = if (isNewChat) selectDsh else liveConversation.isDshEngine
+    var resumeCommand by remember(conversationId) { mutableStateOf<String?>(null) }
     val projectId = if (isNewChat) {
         newChatProjectId ?: RemoteConversation.GLOBAL_PROJECT_ID
     } else {
@@ -348,7 +354,8 @@ fun NativeChatScreen(
                 effort = selectedModel.clampedEffort(selectedEffort, selectedPlanner),
                 orchestratorPlanner = selectedPlanner,
                 initialPrompt = trimmed,
-                initialAttachments = files
+                initialAttachments = files,
+                engine = if (selectDsh) "dsh" else null
             )
             isCreatingConversation = false
             if (created != null) {
@@ -441,6 +448,13 @@ fun NativeChatScreen(
                     }
                 },
                 actions = {
+                    if (!isNewChat && isDsh) {
+                        val sessionId = liveConversation.dshSessionId
+                        TextButton(
+                            enabled = !sessionId.isNullOrBlank(),
+                            onClick = { resumeCommand = "dsh tui --resume $sessionId" }
+                        ) { Text("DSH") }
+                    }
                     if (!isNewChat) Box {
                         IconButton(onClick = { showMoreMenu = true }) {
                             Icon(
@@ -636,7 +650,20 @@ fun NativeChatScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        AntigravityAppIconBadge(size = 46.dp)
+                                        if (isNewChat) {
+                                            SingleChoiceSegmentedButtonRow {
+                                                listOf("Antigravity", "DSH").forEachIndexed { index, label ->
+                                                    SegmentedButton(
+                                                        selected = selectDsh == (index == 1),
+                                                        onClick = { selectDsh = index == 1 },
+                                                        enabled = !isCreatingConversation && pendingAttachments.isEmpty(),
+                                                        shape = SegmentedButtonDefaults.itemShape(index, 2)
+                                                    ) { Text(label) }
+                                                }
+                                            }
+                                        }
+                                        if (!isDsh) AntigravityAppIconBadge(size = 46.dp)
+                                        else Text("DSH CLI · 完全访问，无需审批", style = MaterialTheme.typography.labelMedium)
                                         Text(
                                             text = if (isNewChat) "新对话" else liveConversation.displayTitle,
                                             fontSize = 19.sp,
@@ -808,14 +835,15 @@ fun NativeChatScreen(
                     },
                     placeholder = "输入信息",
                     isStreaming = isConversationBusy,
-                    allowQueueWhileStreaming = true,
-                    showContextButton = !isNewChat,
+                    isDshEngine = isDsh,
+                    allowQueueWhileStreaming = !isDsh,
+                    showContextButton = !isNewChat && !isDsh,
                     autoFocus = isNewChat,
                     availablePlanners = appState.availableOrchestratorPlanners,
                     telemetry = appState.telemetry(conversationId),
                     fallbackStudioOverview = appState.studioOverview,
                     attachments = pendingAttachments,
-                    onAttachmentsChange = { pendingAttachments = it },
+                    onAttachmentsChange = if (isDsh) null else { files -> pendingAttachments = files },
                     onInsertCompact = {
                         val trimmedStart = draft.trimStart()
                         draft = when {
@@ -923,6 +951,22 @@ fun NativeChatScreen(
                 selectedFilePreview = target
             },
             onDismiss = { showProjectFileBrowser = false }
+        )
+    }
+
+    resumeCommand?.let { command ->
+        val clipboard = LocalClipboard.current.nativeClipboard
+        AlertDialog(
+            onDismissRequest = { resumeCommand = null },
+            title = { Text("在电脑端继续") },
+            text = { Text(command) },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("DSH", command))
+                    resumeCommand = null
+                }) { Text("复制命令") }
+            },
+            dismissButton = { TextButton(onClick = { resumeCommand = null }) { Text("关闭") } }
         )
     }
 

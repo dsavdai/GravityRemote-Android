@@ -123,6 +123,7 @@ fun MorphingComposerBar(
     placeholder: String,
     isStreaming: Boolean,
     allowQueueWhileStreaming: Boolean = false,
+    isDshEngine: Boolean = false,
     showContextButton: Boolean = true,
     autoFocus: Boolean = false,
     availablePlanners: List<OrchestratorPlannerModel> = OrchestratorPlannerModel.entries,
@@ -571,14 +572,15 @@ fun MorphingComposerBar(
                         .heightIn(min = toolbarButtonHeight)
                         .clip(toolbarButtonShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .clickable(onClickLabel = "选择模型与思考强度") { showModelSheet = true }
+                        .clickable(enabled = !isDshEngine, onClickLabel = "选择模型与思考强度") { showModelSheet = true }
                         .padding(horizontal = toolbarHorizontalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(toolbarItemSpacing)
                 ) {
-                    OfficialModelLogo(model = selectedModel, size = toolbarIconSize)
+                    if (!isDshEngine) OfficialModelLogo(model = selectedModel, size = toolbarIconSize)
 
                     val modelLabel = when {
+                        isDshEngine -> "DSH CLI"
                         selectedModel == AntigravityModel.ORCHESTRATOR -> {
                             val effort = selectedOrchestratorPlanner.clampedEffort(selectedEffort)
                             "${selectedModel.shortTitle} · ${selectedOrchestratorPlanner.shortTitle} · ${effort.shortTitle}"

@@ -1404,7 +1404,8 @@ class AppState(private val context: Context) {
         effort: ThinkingEffortLevel,
         orchestratorPlanner: OrchestratorPlannerModel = OrchestratorPlannerModel.NEON,
         initialPrompt: String?,
-        initialAttachments: List<PendingComposerAttachment> = emptyList()
+        initialAttachments: List<PendingComposerAttachment> = emptyList(),
+        engine: String? = null
     ): RemoteConversation? {
         val host = selectedHost
         val baseURL = effectiveBaseURL
@@ -1422,7 +1423,8 @@ class AppState(private val context: Context) {
         val req = CreateConversationRequest(
             projectId = cleanProject,
             title = cleanTitle,
-            model = resolvedModelId,
+            model = resolvedModelId.takeUnless { engine == "dsh" },
+            engine = engine,
             tags = null,
             prompt = null
         )
@@ -2079,7 +2081,9 @@ class AppState(private val context: Context) {
         val expectedConnGen = connectionGeneration
 
         val resolvedModelId = model.resolvedModelId(effort, orchestratorPlanner)
-        val displayModelLabel = model.displaySummary(effort, orchestratorPlanner)
+        val displayModelLabel = if (conversations.any { it.id == conversationId && it.isDshEngine }) {
+            "DSH CLI"
+        } else model.displaySummary(effort, orchestratorPlanner)
         val streamToken = UUID.randomUUID().toString()
         val curList = messagesByConversation[conversationId].orEmpty().toMutableList()
         val firstPendingUserIdx = curList.indexOfFirst { m ->
@@ -2254,7 +2258,9 @@ class AppState(private val context: Context) {
     ) {
         val expectedHostId = selectedHost?.id
         val resolvedModelId = model.resolvedModelId(effort, orchestratorPlanner)
-        val displayModelLabel = model.displaySummary(effort, orchestratorPlanner)
+        val displayModelLabel = if (conversations.any { it.id == conversationId && it.isDshEngine }) {
+            "DSH CLI"
+        } else model.displaySummary(effort, orchestratorPlanner)
         val assistantId = UUID.randomUUID().toString()
         val streamToken = UUID.randomUUID().toString()
         val assistantMsg = ChatMessage(
@@ -2823,6 +2829,18 @@ class AppState(private val context: Context) {
             return
         }
         when (event.type) {
+            "session" -> {
+                event.dshSessionId?.let { id ->
+                    conversations = conversations.map {
+                        if (it.id == conversationId && it.isDshEngine) it.copy(dshSessionId = id) else it
+                    }
+                }
+                return
+            }
+            "usage" -> {
+                mutateMessage(conversationId, assistantMessageId) { it.copy(usage = event.usage) }
+                return
+            }
             "working" -> {
                 mutateMessage(conversationId, assistantMessageId) { msg ->
                     msg.copy(isStreaming = true, isWorkingPlaceholder = true)

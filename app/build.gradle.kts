@@ -23,8 +23,8 @@ android {
         applicationId = "com.gravityremote.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.3.9"
+        versionCode = 19
+        versionName = "1.3.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

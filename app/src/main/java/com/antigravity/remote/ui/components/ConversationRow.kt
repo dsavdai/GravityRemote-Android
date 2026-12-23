@@ -74,6 +74,16 @@ fun WeChatStyleConversationRow(
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
 
+            if (conversation.isDshEngine) {
+                Text(
+                    "DSH",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.background(
+                        MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small
+                    ).padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
             Text(
                 text = conversation.displayTitle,
                 style = MaterialTheme.typography.titleMedium,
