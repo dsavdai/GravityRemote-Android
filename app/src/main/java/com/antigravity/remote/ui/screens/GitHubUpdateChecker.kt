@@ -3,8 +3,8 @@ package com.antigravity.remote.ui.screens
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val MD3_REPO = "dsavdai/GravityRemote"
-private const val BRANCH = "feat/md3-expressive"
+internal const val MD3_REPO = "dsavdai/GravityRemote-Android"
+private const val BRANCH = "main"
 private const val RELEASES = "https://github.com/$MD3_REPO/releases"
 private val versionPattern = Regex("""\d+\.\d+\.\d+""")
 

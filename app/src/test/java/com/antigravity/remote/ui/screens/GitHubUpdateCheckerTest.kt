@@ -16,8 +16,8 @@ class GitHubUpdateCheckerTest {
         val result = parseBranchReleaseUpdate(
             """[
                 {"tag_name":"md3-v9.0.0","draft":true},
-                {"tag_name":"v8.0.0","target_commitish":"main"},
-                {"tag_name":"md3-v1.3.5-abcdef0","target_commitish":"feat/md3-expressive",
+                {"tag_name":"v8.0.0","target_commitish":"develop"},
+                {"tag_name":"md3-v1.3.5-abcdef0","target_commitish":"main",
                  "prerelease":true,"body":"更新说明","assets":[
                     {"browser_download_url":"https://example.org/ordinary.apk"},
                     {"name":"MD3.zip","browser_download_url":"https://example.org/MD3.zip"},
@@ -35,7 +35,7 @@ class GitHubUpdateCheckerTest {
         val result = parseBranchReleaseUpdate(
             """[
                 {"tag_name":"md3-v1.9.9"},
-                {"tag_name":"nightly","target_commitish":"feat/md3-expressive","name":"Remote v1.10.0",
+                {"tag_name":"nightly","target_commitish":"main","name":"Remote v1.10.0",
                  "assets":[{"browser_download_url":"https://example.org/md3.zip"}],
                  "html_url":"https://example.org/first"},
                 {"tag_name":"md3-v1.10.0","html_url":"https://example.org/second"}
@@ -52,7 +52,7 @@ class GitHubUpdateCheckerTest {
                 """[{"tag_name":"MD3-v1.3.5-206851f","target_commitish":"abcdef0"}]""", current
             )
             assertEquals("已是最新版本", result.title)
-            assertEquals("当前版本 v$current（dsavdai/GravityRemote · feat/md3-expressive）", result.message)
+            assertEquals("当前版本 v$current（dsavdai/GravityRemote-Android · main）", result.message)
             assertNull(result.downloadUrl)
         }
     }
@@ -62,7 +62,7 @@ class GitHubUpdateCheckerTest {
         for (json in listOf("[]", """[{"tag_name":"md3-nightly"}]""")) {
             val result = parseBranchReleaseUpdate(json, "1.2.3")
             assertEquals("版本检查", result.title)
-            assertTrue(result.message.contains("v1.2.3（dsavdai/GravityRemote · feat/md3-expressive）"))
+            assertTrue(result.message.contains("v1.2.3（dsavdai/GravityRemote-Android · main）"))
             assertNull(result.downloadUrl)
         }
     }

@@ -938,6 +938,11 @@ private suspend fun performGitHubUpdateCheck(): UpdateCheckResult = withContext(
         client.newCall(req).execute().use { resp ->
             when {
                 resp.isSuccessful -> parseBranchReleaseUpdate(resp.body?.string().orEmpty(), current)
+                resp.code == 401 || resp.code == 404 -> UpdateCheckResult(
+                    "暂不支持在线检查",
+                    "当前为私有仓库，暂不支持免 Token 在线检查更新。请前往 GitHub Actions 或 Releases 页面手动下载最新 APK。",
+                    "https://github.com/$MD3_REPO/releases"
+                )
                 else -> UpdateCheckResult("检查失败", "暂时无法连接到 GitHub（HTTP ${resp.code}），请稍后重试。", null)
             }
         }

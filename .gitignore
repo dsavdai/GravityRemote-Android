@@ -1,0 +1,35 @@
+# Gradle
+.gradle/
+build/
+app/build/
+*.iml
+
+# Android / local config
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Keystore and signing secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.der
+keystore/
+keystore.properties
+signing.properties
+
+# IDE
+.idea/
+*.ipr
+*.iws
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

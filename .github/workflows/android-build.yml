@@ -1,0 +1,83 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - name: Install Android 36 with the runner SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode fixed Android keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/gravityremote-md3.p12"
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; falling back to the default debug keystore. Configure ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD to pin the signing cert so newer builds can upgrade older MD3 APKs."
+            exit 0
+          fi
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$store"
+          keytool -exportcert -keystore "$store" -storetype PKCS12 \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" \
+            | tee "$RUNNER_TEMP/signer.der" | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/expected-cert.sha256"
+      - name: Test and assemble Android APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/gravityremote-md3.p12"
+          if [ -s "$store" ]; then
+            export ANDROID_KEYSTORE_PATH="$store"
+          fi
+          ./gradlew testDebugUnitTest assembleDebug
+      - name: Verify signature and application ID
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+          if [ -s "$RUNNER_TEMP/expected-cert.sha256" ]; then
+            grep -Fxi "Signer #1 certificate SHA-256 digest: $(cat "$RUNNER_TEMP/expected-cert.sha256")" "$RUNNER_TEMP/signer.txt"
+            openssl x509 -inform DER -in "$RUNNER_TEMP/signer.der" -pubkey -noout |
+              openssl pkey -pubin -outform DER | openssl dgst -sha256 | sed 's/^.*= /Signer public key SHA-256: /'
+          else
+            echo "No pinned keystore configured; skipping expected certificate SHA-256 comparison."
+          fi
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.gravityremote.app.md3'" "$RUNNER_TEMP/badging.txt"
+          mv "$apk" GravityRemote-Android-MD3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GravityRemote-Android-MD3.apk
+          path: GravityRemote-Android-MD3.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
