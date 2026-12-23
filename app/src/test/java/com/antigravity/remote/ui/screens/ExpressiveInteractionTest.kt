@@ -135,7 +135,7 @@ class ExpressiveInteractionTest {
     }
 
     @Test
-    fun roundNineteenVersion() {
+    fun releaseVersionMatchesBuildConfig() {
         assertEquals(21, BuildConfig.VERSION_CODE)
         assertEquals("1.3.12", BuildConfig.VERSION_NAME)
     }
