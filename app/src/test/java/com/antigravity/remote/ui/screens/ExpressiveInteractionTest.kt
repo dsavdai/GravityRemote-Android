@@ -136,8 +136,8 @@ class ExpressiveInteractionTest {
 
     @Test
     fun releaseVersionMatchesBuildConfig() {
-        assertEquals(21, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.12", BuildConfig.VERSION_NAME)
+        assertEquals(22, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.13", BuildConfig.VERSION_NAME)
     }
 
     @Test

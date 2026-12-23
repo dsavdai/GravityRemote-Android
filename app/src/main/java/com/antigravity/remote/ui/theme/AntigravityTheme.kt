@@ -369,7 +369,6 @@ fun AmbientCanvasBackground(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
 }
 
-/** 统一 Remote 无白底透明四色 A 徽标 */
 @Composable
 fun AntigravityAppIconBadge(size: Dp = 24.dp, modifier: Modifier = Modifier) {
     Box(

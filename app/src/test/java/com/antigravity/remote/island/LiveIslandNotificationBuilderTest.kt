@@ -25,8 +25,8 @@ class LiveIslandNotificationBuilderTest {
     fun appIdentityAndVersionMatchRelease() {
         val context = RuntimeEnvironment.getApplication()
         assertEquals("Remote", context.getString(R.string.app_name))
-        assertEquals(21, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.12", BuildConfig.VERSION_NAME)
+        assertEquals(22, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.13", BuildConfig.VERSION_NAME)
     }
 
     @Test @Config(sdk = [36])
