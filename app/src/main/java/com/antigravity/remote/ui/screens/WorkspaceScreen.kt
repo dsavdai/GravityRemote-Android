@@ -19,22 +19,16 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -112,7 +106,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.remote.model.ConnectionHealth
@@ -153,21 +146,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun WorkspaceScreen(
     appState: AppState,
-    bottomNavClearance: Dp = 88.dp,
     onOpenRunningConversations: () -> Unit,
     onNavigateToConversation: (RemoteConversation) -> Unit
 ) {
     val tokens = LocalSurfaceTokens.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val imeInsets = WindowInsets.ime
-    val navBarInsets = WindowInsets.navigationBars
-    // 数学保证：底部偏移始终等于 max(imeBottom, navBarBottom + reservedBottomBarDp)
-    // 1. 静止/收起过渡期间绝不跌破胶囊上方 18dp 黄金净空；2. 软键盘抬起首帧起无缝托举输入框，永不遮挡且零重组风暴
-    val reservedBottomBarDp = maxOf(bottomNavClearance - 2.dp, 86.dp)
-    val composerBottomInsets = remember(imeInsets, navBarInsets, reservedBottomBarDp) {
-        imeInsets.union(navBarInsets.add(WindowInsets(bottom = reservedBottomBarDp)))
-    }
     var composerHeightDp by remember { mutableStateOf(124.dp) }
     val headerScrimTarget by remember {
         derivedStateOf {
@@ -304,7 +288,6 @@ fun WorkspaceScreen(
                             .dismissKeyboardOnScrollOrBlankTap()
                             .verticalScroll(scrollState)
                             .statusBarsPadding()
-                            .windowInsetsPadding(composerBottomInsets)
                             .padding(horizontal = 16.dp)
                             .padding(top = 76.dp, bottom = composerHeightDp + 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -372,12 +355,10 @@ fun WorkspaceScreen(
                     .statusBarsPadding()
             )
 
-            // 底部常驻极简快捷对话输入岛：通过纯 Layout Phase 连续 Insets 恒等式常驻锚定，零拆装、零贴死、键盘弹出无缝顶起
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(composerBottomInsets)
             ) {
                 MorphingComposerBar(
                     text = quickPromptText,

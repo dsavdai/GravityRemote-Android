@@ -36,7 +36,7 @@ import com.antigravity.remote.model.SurfaceMaterialPreference
 import com.antigravity.remote.model.ThinkingEffortLevel
 import com.antigravity.remote.state.MainTab
 import com.antigravity.remote.ui.components.EffortMaterialSlider
-import com.antigravity.remote.ui.components.FloatingMaterialNavBar
+import com.antigravity.remote.ui.components.MainNavigationBar
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -54,7 +54,7 @@ class ExpressiveControlsTest {
         val tab = mutableStateOf(MainTab.WORKSPACE)
         compose.setContent {
             AntigravityTheme(AppAppearanceMode.LIGHT, SurfaceMaterialPreference.STANDARD_M3, false) {
-                FloatingMaterialNavBar(tab.value, { tab.value = it })
+                MainNavigationBar(tab.value, { tab.value = it })
             }
         }
         MainTab.entries.forEach {

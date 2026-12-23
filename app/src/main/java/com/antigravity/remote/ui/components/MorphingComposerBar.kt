@@ -79,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.window.PopupProperties
 import com.antigravity.remote.model.AntigravityModel
 import com.antigravity.remote.model.ConversationTelemetry
@@ -146,7 +148,8 @@ fun MorphingComposerBar(
 
     var showSlashDeck by remember { mutableStateOf(false) }
     val slashBack = predictiveBackOverlay(showSlashDeck) { showSlashDeck = false }
-    var showModelSheet by remember { mutableStateOf(false) }
+    var modelAnchorTop by remember { mutableStateOf(0) }
+    var showModelMenu by remember { mutableStateOf(false) }
     var showContextSheet by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     if (showAttachMenu) {
@@ -569,14 +572,28 @@ fun MorphingComposerBar(
                     modifier = Modifier
                         .weight(1.2f, fill = false)
                         .widthIn(max = 212.dp)
+                        .onGloballyPositioned { modelAnchorTop = it.positionInWindow().y.toInt() }
                         .heightIn(min = toolbarButtonHeight)
                         .clip(toolbarButtonShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .clickable(enabled = !isDshEngine, onClickLabel = "选择模型与思考强度") { showModelSheet = true }
+                        .clickable(enabled = !isDshEngine, onClickLabel = "选择模型与思考强度") { showModelMenu = true }
                         .padding(horizontal = toolbarHorizontalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(toolbarItemSpacing)
                 ) {
+                    if (showModelMenu && !isDshEngine) {
+                        FloatingModelMenu(
+                            anchorTop = modelAnchorTop,
+                            selectedModel = selectedModel,
+                            selectedEffort = selectedEffort,
+                            selectedOrchestratorPlanner = selectedOrchestratorPlanner,
+                            availablePlanners = availablePlanners,
+                            onSelectModel = onSelectModel,
+                            onSelectEffort = onSelectEffort,
+                            onSelectOrchestratorPlanner = onSelectOrchestratorPlanner,
+                            onDismiss = { showModelMenu = false }
+                        )
+                    }
                     if (!isDshEngine) OfficialModelLogo(model = selectedModel, size = toolbarIconSize)
 
                     val modelLabel = when {
@@ -656,19 +673,6 @@ fun MorphingComposerBar(
                 }
             }
         }
-    }
-
-    if (showModelSheet) {
-        ModelAndEffortSheet(
-            selectedModel = selectedModel,
-            selectedEffort = selectedEffort,
-            selectedOrchestratorPlanner = selectedOrchestratorPlanner,
-            availablePlanners = availablePlanners,
-            onSelectModel = onSelectModel,
-            onSelectEffort = onSelectEffort,
-            onSelectOrchestratorPlanner = onSelectOrchestratorPlanner,
-            onDismiss = { showModelSheet = false }
-        )
     }
 
     if (showContextSheet) {

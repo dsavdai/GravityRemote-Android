@@ -455,6 +455,11 @@ fun NativeChatScreen(
                             onClick = { resumeCommand = "dsh tui --resume $sessionId" }
                         ) { Text("DSH") }
                     }
+                    if (!isNewChat && onNewConversation != null) {
+                        IconButton(onClick = { onNewConversation(null) }) {
+                            Icon(Icons.Rounded.AddComment, contentDescription = "新建对话")
+                        }
+                    }
                     if (!isNewChat) Box {
                         IconButton(onClick = { showMoreMenu = true }) {
                             Icon(

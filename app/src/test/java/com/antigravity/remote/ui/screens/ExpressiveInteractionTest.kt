@@ -136,8 +136,8 @@ class ExpressiveInteractionTest {
 
     @Test
     fun roundNineteenVersion() {
-        assertEquals(20, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.11", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.12", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -170,6 +170,23 @@ class ExpressiveInteractionTest {
         compose.onAllNodesWithText("Motion test")[0].assertIsDisplayed()
         compose.runOnIdle { dispatcher.onBackPressed() }
         compose.runOnIdle { assertTrue(!dispatcher.hasEnabledCallbacks()) }
+    }
+
+    @Test
+    fun chatShortcutUsesDefaultProjectAndDisappearsInNewChat() {
+        val id = mutableStateOf<String?>("standalone")
+        val requests = mutableListOf<String?>()
+        compose.setContent {
+            val context = LocalContext.current
+            val state = remember { AppState(context.applicationContext) }
+            NativeChatScreen(state, id.value, {}, onNewConversation = {
+                requests.add(it)
+                id.value = null
+            })
+        }
+        compose.onNodeWithContentDescription("新建对话").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf<String?>(null), requests) }
+        compose.onNodeWithContentDescription("新建对话").assertDoesNotExist()
     }
 
     @Test
@@ -363,6 +380,55 @@ class ExpressiveInteractionTest {
     }
 
     @Test
+    fun modelPopupKeepsFocusAndClampsEffortForTheChosenPlanner() {
+        val model = mutableStateOf(AntigravityModel.GEMINI_4_NEON)
+        val planner = mutableStateOf(OrchestratorPlannerModel.NEON)
+        val effort = mutableStateOf(ThinkingEffortLevel.EXTRA)
+        lateinit var dispatcher: OnBackPressedDispatcher
+        compose.setContent {
+            dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            Box(Modifier.fillMaxSize()) {
+                MorphingComposerBar(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    text = "", onTextChange = {}, placeholder = "消息", isStreaming = false,
+                    selectedModel = model.value, onSelectModel = { model.value = it },
+                    selectedEffort = effort.value, onSelectEffort = { effort.value = it },
+                    selectedOrchestratorPlanner = planner.value, onSelectOrchestratorPlanner = { planner.value = it },
+                    availablePlanners = listOf(OrchestratorPlannerModel.ARGON),
+                    showContextButton = false, onSend = {}, onStop = {}
+                )
+            }
+        }
+        val input = compose.onNode(hasSetTextAction())
+        input.performClick().assertIsFocused()
+        val neon = compose.onNodeWithText("4 Neon · 极高")
+        neon.performClick()
+        compose.onNodeWithText("极高").assertIsSelected()
+        input.assertIsFocused()
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.onNodeWithText("思考强度").assertDoesNotExist()
+        neon.performClick()
+        compose.onNodeWithText("模型").performClick()
+        compose.onNodeWithText("Orchestrator (Carbon)").assertDoesNotExist()
+        compose.onNodeWithText("Orchestrator (Argon)").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(AntigravityModel.ORCHESTRATOR, model.value)
+            assertEquals(OrchestratorPlannerModel.ARGON, planner.value)
+            assertEquals(ThinkingEffortLevel.HIGH, effort.value)
+        }
+        compose.onNodeWithText("编排器 · Argon · 高").performClick()
+        compose.onNodeWithText("极高").assertDoesNotExist()
+        compose.onNodeWithText("低").performClick()
+        compose.onNodeWithText("编排器 · Argon · 低").performClick()
+        compose.onNodeWithText("模型").performClick()
+        compose.onNodeWithText("其他模型").performScrollTo().performClick()
+        compose.onNodeWithText("Claude Sonnet 5.5").performScrollTo().performClick()
+        compose.onNodeWithText("Sonnet 5.5 · 低").assertExists()
+        compose.onNodeWithText("其他模型").assertDoesNotExist()
+        input.assertIsFocused()
+    }
+
+    @Test
     fun attachmentPopupPreservesInputFocusAndBackDismisses() {
         assertTrue(!attachmentMenuProperties.focusable && attachmentMenuProperties.dismissOnClickOutside)
         lateinit var dispatcher: OnBackPressedDispatcher
@@ -475,7 +541,7 @@ class ExpressiveInteractionTest {
             val context = LocalContext.current
             val state = remember { AppState(context.applicationContext) }
             dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-            ConversationsScreen(state, 0.dp, {}, {}, {})
+            ConversationsScreen(state, {}, {}, {})
         }
         compose.onNodeWithText("请先在「设置」中配对或选择一台 Mac / Win 主机。").assertIsDisplayed()
         compose.onNodeWithContentDescription("搜索会话").performClick()

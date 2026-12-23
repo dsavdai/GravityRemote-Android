@@ -53,8 +53,8 @@ import com.antigravity.remote.ui.theme.ExpressiveMotion
 import com.antigravity.remote.ui.theme.LocalSurfaceTokens
 import com.antigravity.remote.ui.theme.OfficialModelLogo
 
-/** 模型列表的一个可选入口；编排器按主规划核拆成两个顶层入口。 */
-private data class ModelEntry(
+/** 模型列表的一个可选入口；编排器按主规划核拆成独立入口。 */
+internal data class ModelEntry(
     val model: AntigravityModel,
     val planner: OrchestratorPlannerModel? = null
 ) {
