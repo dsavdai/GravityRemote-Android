@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +53,26 @@ import com.antigravity.remote.ui.theme.ExpressiveMotion
 import com.antigravity.remote.ui.theme.LocalSurfaceTokens
 import com.antigravity.remote.ui.theme.OfficialModelLogo
 
+/** 模型列表的一个可选入口；编排器按主规划核拆成两个顶层入口。 */
+private data class ModelEntry(
+    val model: AntigravityModel,
+    val planner: OrchestratorPlannerModel? = null
+) {
+    val title: String
+        get() = if (planner != null) "Orchestrator (${planner.shortTitle})" else model.title
+
+    fun isSelected(selected: AntigravityModel, selectedPlanner: OrchestratorPlannerModel): Boolean =
+        model == selected && (planner == null || planner == selectedPlanner)
+}
+
+private val geminiEntries: List<ModelEntry> =
+    AntigravityModel.geminiModels.filter { it != AntigravityModel.ORCHESTRATOR }.map { ModelEntry(it) } +
+        listOf(OrchestratorPlannerModel.NEON, OrchestratorPlannerModel.CARBON).map {
+            ModelEntry(AntigravityModel.ORCHESTRATOR, it)
+        }
+
+private val claudeEntries: List<ModelEntry> = AntigravityModel.claudeModels.map { ModelEntry(it) }
+
 /**
  * 官方模型、编排器双模型规划核与思考强度选择弹窗（完全对齐 iOS ModelAndEffortSheet）
  */
@@ -72,6 +91,12 @@ fun ModelAndEffortSheet(
     val tokens = LocalSurfaceTokens.current
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    fun selectEntry(entry: ModelEntry) {
+        onSelectModel(entry.model)
+        entry.planner?.let(onSelectOrchestratorPlanner)
+        onSelectEffort(entry.model.clampedEffort(selectedEffort, entry.planner ?: selectedOrchestratorPlanner))
+    }
 
     var expandedFamilies by remember {
         mutableStateOf(
@@ -255,7 +280,7 @@ fun ModelAndEffortSheet(
                     ExpandableFamilySection(
                         family = AntigravityModel.ModelFamily.GEMINI,
                         logoModel = AntigravityModel.GEMINI_4_NEON,
-                        models = AntigravityModel.geminiModels,
+                        entries = geminiEntries,
                         isExpanded = expandedFamilies.contains(AntigravityModel.ModelFamily.GEMINI),
                         selectedModel = selectedModel,
                         selectedEffort = selectedEffort,
@@ -267,10 +292,9 @@ fun ModelAndEffortSheet(
                                 expandedFamilies + AntigravityModel.ModelFamily.GEMINI
                             }
                         },
-                        onSelectModel = { model ->
+                        onSelectModel = { entry ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectModel(model)
-                            onSelectEffort(model.clampedEffort(selectedEffort, selectedOrchestratorPlanner))
+                            selectEntry(entry)
                         }
                     )
 
@@ -282,7 +306,7 @@ fun ModelAndEffortSheet(
                     ExpandableFamilySection(
                         family = AntigravityModel.ModelFamily.CLAUDE,
                         logoModel = AntigravityModel.CLAUDE_OPUS_55,
-                        models = AntigravityModel.claudeModels,
+                        entries = claudeEntries,
                         isExpanded = expandedFamilies.contains(AntigravityModel.ModelFamily.CLAUDE),
                         selectedModel = selectedModel,
                         selectedEffort = selectedEffort,
@@ -294,10 +318,9 @@ fun ModelAndEffortSheet(
                                 expandedFamilies + AntigravityModel.ModelFamily.CLAUDE
                             }
                         },
-                        onSelectModel = { model ->
+                        onSelectModel = { entry ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectModel(model)
-                            onSelectEffort(model.clampedEffort(selectedEffort, selectedOrchestratorPlanner))
+                            selectEntry(entry)
                         }
                     )
                 }
@@ -310,13 +333,13 @@ fun ModelAndEffortSheet(
 private fun ExpandableFamilySection(
     family: AntigravityModel.ModelFamily,
     logoModel: AntigravityModel,
-    models: List<AntigravityModel>,
+    entries: List<ModelEntry>,
     isExpanded: Boolean,
     selectedModel: AntigravityModel,
     selectedEffort: ThinkingEffortLevel,
     selectedOrchestratorPlanner: OrchestratorPlannerModel,
     onToggleExpand: () -> Unit,
-    onSelectModel: (AntigravityModel) -> Unit
+    onSelectModel: (ModelEntry) -> Unit
 ) {
     val tokens = LocalSurfaceTokens.current
     val isFamilySelected = selectedModel.family == family
@@ -372,8 +395,8 @@ private fun ExpandableFamilySection(
 
         AnimatedVisibility(visible = isExpanded) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                models.forEach { model ->
-                    val isSelected = model == selectedModel
+                entries.forEach { entry ->
+                    val isSelected = entry.isSelected(selectedModel, selectedOrchestratorPlanner)
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 52.dp),
                         color = tokens.cardBorder.copy(alpha = 0.7f)
@@ -381,29 +404,16 @@ private fun ExpandableFamilySection(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp).selectable(selected = isSelected, role = Role.RadioButton) { onSelectModel(model) }
+                            .heightIn(min = 56.dp).selectable(selected = isSelected, role = Role.RadioButton) { onSelectModel(entry) }
                             .padding(start = 52.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = model.title,
+                            text = entry.title,
                             fontSize = 15.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = tokens.primaryText
                         )
-                        if (model == AntigravityModel.ORCHESTRATOR) {
-                            Text(
-                                text = "${selectedOrchestratorPlanner.shortTitle} · ${selectedOrchestratorPlanner.clampedEffort(selectedEffort).shortTitle}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
                         Spacer(modifier = Modifier.weight(1f))
                         if (isSelected) {
                             Icon(

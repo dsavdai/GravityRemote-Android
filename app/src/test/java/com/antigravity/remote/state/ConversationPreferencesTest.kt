@@ -4,10 +4,12 @@ import android.app.Application
 import com.antigravity.remote.model.AppPreferences
 import com.antigravity.remote.model.ConversationFilterTab
 import com.antigravity.remote.model.ConversationProjectScope
+import com.antigravity.remote.model.RemoteConversation
 import com.antigravity.remote.model.ThreadListViewMode
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -76,5 +78,25 @@ class ConversationPreferencesTest {
         assertEquals(ConversationProjectScope.All, prefs.projectScope)
         val global = prefs.withProjectScope(ConversationProjectScope.Global)
         assertEquals(ConversationProjectScope.Global, global.validatedProjectScope(emptyList()).projectScope)
+    }
+
+    @Test
+    fun newChatDefaultProjectPersistsAndFallsBackWhenMissing() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        assertEquals("global", AppPreferences().defaultNewChatProjectRaw)
+        assertNull(AppPreferences().defaultNewChatProjectId)
+
+        AppState(context).updatePreferences { it.withDefaultNewChatProject("agy") }
+        val restored = AppState(context).preferences
+        assertEquals("project:agy", restored.defaultNewChatProjectRaw)
+        assertEquals("agy", restored.defaultNewChatProjectId)
+        assertEquals(restored, restored.validatedDefaultNewChatProject(listOf("agy")))
+
+        // 项目已不在当前主机列表中时安全回退到全局工作区
+        val missing = restored.validatedDefaultNewChatProject(listOf("other"))
+        assertEquals("global", missing.defaultNewChatProjectRaw)
+        assertNull(missing.defaultNewChatProjectId)
+        assertEquals("global", restored.withDefaultNewChatProject(RemoteConversation.GLOBAL_PROJECT_ID).defaultNewChatProjectRaw)
+        assertEquals("global", Json.decodeFromString<AppPreferences>("{}").defaultNewChatProjectRaw)
     }
 }

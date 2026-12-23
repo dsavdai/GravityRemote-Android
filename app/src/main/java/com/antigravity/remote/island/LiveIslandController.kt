@@ -15,6 +15,8 @@ import com.antigravity.remote.model.ConnectionHealth
 import com.antigravity.remote.push.TaskAlertNotifier
 import com.antigravity.remote.state.AppState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -41,6 +43,9 @@ internal class LiveIslandController(
     val content = MutableStateFlow<IslandContent?>(null)
     private var previous: Input? = null
     private var dismissed = emptySet<String>()
+    // 已连接卡片只停留一次，不常驻；出现任务后收起也不再复现。
+    private var connectionAutoHidden = false
+    private var autoHideJob: Job? = null
 
     internal data class Input(
         val host: String?, val tasks: List<IslandTask>, val enabled: Boolean,
@@ -92,24 +97,42 @@ internal class LiveIslandController(
     internal fun update(input: Input) {
         val last = previous
         previous = input
+        // 仅在断连重连或切换主机时重置自动收起标记，重新展示一次 15 秒已连接卡片。
+        if (last != null && (input.online != last.online || last.host != input.host)) {
+            clearDismissal()
+        }
         if (paused) {
-            val reconnected = last?.online == false && input.online
-            if (!input.enabled || last?.host != input.host || reconnected || input.tasks.any { it.id !in dismissed }) {
+            if (!input.enabled || input.tasks.any { it.id !in dismissed }) {
                 clearDismissal()
             } else {
                 // A later run in a finished conversation should count as a new task.
                 dismissed = input.tasks.mapTo(mutableSetOf()) { it.id }
             }
         }
+        // 活跃任务全部完成：直接下岛，不回到常驻连接态，也不再重放 15 秒已连接卡片。
+        if (last != null && last.tasks.isNotEmpty() && input.tasks.isEmpty()) {
+            connectionAutoHidden = true
+        }
+        if (input.tasks.isNotEmpty()) cancelAutoHide()
         when {
             !input.enabled -> {
                 testing = false
                 stop()
             }
-            input.test -> publish(IslandContent.demo, input.foreground)
+            input.test -> {
+                cancelAutoHide()
+                publish(IslandContent.demo, input.foreground)
+            }
             paused -> stop()
             input.tasks.isNotEmpty() -> publish(IslandContent.from(input.tasks), input.foreground)
-            input.online -> publish(IslandContent.connection(input.hostLabel, input.connecting), input.foreground)
+            input.online -> when {
+                input.connecting -> publish(IslandContent.connection(input.hostLabel, true), input.foreground)
+                connectionAutoHidden -> stop()
+                else -> {
+                    publish(IslandContent.connection(input.hostLabel, false), input.foreground)
+                    if (content.value != null) scheduleAutoHide()
+                }
+            }
             else -> stop()
         }
     }
@@ -130,11 +153,27 @@ internal class LiveIslandController(
     private fun clearDismissal() {
         dismissed = emptySet()
         connectionDismissed = false
+        connectionAutoHidden = false
+        cancelAutoHide()
     }
 
     fun resume() {
         clearDismissal()
         update(currentInput())
+    }
+
+    private fun scheduleAutoHide() {
+        if (autoHideJob?.isActive == true) return
+        autoHideJob = scope.launch {
+            delay(CONNECTED_LINGER_MS)
+            connectionAutoHidden = true
+            if (previous?.tasks.isNullOrEmpty()) stop()
+        }
+    }
+
+    private fun cancelAutoHide() {
+        autoHideJob?.cancel()
+        autoHideJob = null
     }
 
     private fun publish(next: IslandContent, foreground: Boolean) {
@@ -153,7 +192,13 @@ internal class LiveIslandController(
     }
 
     private fun stop() {
+        cancelAutoHide()
         postedAsPromoted = null
         content.value = null
+    }
+
+    companion object {
+        /** 已连接卡片停留时长，超时自动下岛。 */
+        internal const val CONNECTED_LINGER_MS = 15_000L
     }
 }

@@ -240,7 +240,7 @@ enum class AntigravityModel(
         orchestratorPlanner: OrchestratorPlannerModel = OrchestratorPlannerModel.NEON
     ): String {
         if (this == ORCHESTRATOR) {
-            return "编排器 · ${orchestratorPlanner.shortTitle} · ${orchestratorPlanner.clampedEffort(effort).shortTitle}"
+            return "Orchestrator (${orchestratorPlanner.shortTitle}) · ${orchestratorPlanner.clampedEffort(effort).shortTitle}"
         }
         if (supportsAdjustableEffort) {
             return "$shortTitle · ${clampedEffort(effort, orchestratorPlanner).shortTitle}"
@@ -379,7 +379,9 @@ data class AppPreferences(
     val weeklyQuotaPlanRaw: String = WeeklyQuotaPlan.ULTRA.rawValue,
     val conversationFilterRaw: String = ConversationFilterTab.ACTIVE.name,
     val threadListViewModeRaw: String = ThreadListViewMode.WORKSPACES.name,
-    val projectScopeRaw: String = "all"
+    val projectScopeRaw: String = "all",
+    /** 新建对话默认目标项目："global" 表示全局工作区，"project:<id>" 表示固定项目 */
+    val defaultNewChatProjectRaw: String = "global"
 ) {
     val conversationFilter: ConversationFilterTab
         get() = ConversationFilterTab.entries.firstOrNull { it.name == conversationFilterRaw }
@@ -408,6 +410,23 @@ data class AppPreferences(
             withProjectScope(ConversationProjectScope.All)
         } else this
     }
+
+    /** 新建对话默认目标项目，null 表示全局工作区 */
+    val defaultNewChatProjectId: String?
+        get() {
+            val raw = defaultNewChatProjectRaw.trim()
+            if (!raw.startsWith("project:")) return null
+            return raw.removePrefix("project:").trim()
+                .takeIf { it.isNotEmpty() && it != RemoteConversation.GLOBAL_PROJECT_ID }
+        }
+
+    fun withDefaultNewChatProject(projectId: String?): AppPreferences {
+        val id = projectId?.trim()?.takeIf { it.isNotEmpty() && it != RemoteConversation.GLOBAL_PROJECT_ID }
+        return copy(defaultNewChatProjectRaw = id?.let { "project:$it" } ?: "global")
+    }
+
+    fun validatedDefaultNewChatProject(projectIds: Collection<String>): AppPreferences =
+        if (defaultNewChatProjectId?.let { it !in projectIds } == true) withDefaultNewChatProject(null) else this
 
     val appearanceMode: AppAppearanceMode get() = AppAppearanceMode.fromRaw(appearanceModeRaw)
     val surfaceMaterial: SurfaceMaterialPreference get() = SurfaceMaterialPreference.fromRaw(surfaceMaterialRaw)

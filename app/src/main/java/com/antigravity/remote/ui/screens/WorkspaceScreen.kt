@@ -203,17 +203,17 @@ fun WorkspaceScreen(
     }
     var isCreatingQuickChat by remember { mutableStateOf(false) }
 
-    val quickProjectName = remember(appState.selectedQuickProjectId, appState.projects) {
-        val pid = appState.selectedQuickProjectId
-        if (pid.isNullOrBlank() || pid == RemoteConversation.GLOBAL_PROJECT_ID) "全局工作区"
-        else appState.projectDisplayName(pid)
+    val quickProjectId = appState.preferences.defaultNewChatProjectId
+    val quickProjectName = remember(quickProjectId, appState.projects) {
+        if (quickProjectId.isNullOrBlank()) "全局工作区"
+        else appState.projectDisplayName(quickProjectId)
     }
 
     fun launchQuickConversation() {
         val prompt = quickPromptText.trim()
         val files = quickAttachments
         if ((prompt.isEmpty() && files.isEmpty()) || isCreatingQuickChat) return
-        val targetProjectId = appState.selectedQuickProjectId
+        val targetProjectId = quickProjectId
         quickPromptText = ""
         quickAttachments = emptyList()
         isCreatingQuickChat = true
@@ -413,9 +413,9 @@ fun WorkspaceScreen(
     if (showQuickProjectPicker) {
         QuickProjectPickerSheet(
             appState = appState,
-            selectedProjectId = appState.selectedQuickProjectId,
+            selectedProjectId = quickProjectId,
             onSelectProject = { pid ->
-                appState.selectedQuickProjectId = pid
+                appState.updatePreferences { it.withDefaultNewChatProject(pid) }
                 showQuickProjectPicker = false
             },
             onDismiss = { showQuickProjectPicker = false }

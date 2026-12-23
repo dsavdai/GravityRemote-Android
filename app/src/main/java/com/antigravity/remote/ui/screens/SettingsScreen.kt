@@ -142,7 +142,7 @@ fun SettingsScreen(appState: AppState, bottomClearance: Dp = 88.dp) {
     val modelSummary = remember(prefs.defaultModel, prefs.defaultEffort, prefs.defaultOrchestratorPlanner) {
         if (prefs.defaultModel == AntigravityModel.ORCHESTRATOR) {
             val eff = prefs.defaultOrchestratorPlanner.clampedEffort(prefs.defaultEffort)
-            "Orchestrator · ${prefs.defaultOrchestratorPlanner.shortTitle} · ${eff.shortTitle}"
+            "Orchestrator (${prefs.defaultOrchestratorPlanner.shortTitle}) · ${eff.shortTitle}"
         } else if (prefs.defaultModel.supportsAdjustableEffort) {
             val eff = prefs.defaultModel.clampedEffort(prefs.defaultEffort)
             "${prefs.defaultModel.shortTitle} · ${eff.shortTitle}"

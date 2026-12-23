@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import com.antigravity.remote.model.ConnectionHealth
 import com.antigravity.remote.BuildConfig
 import com.antigravity.remote.R
+import kotlinx.coroutines.delay
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,8 +19,8 @@ class LiveIslandNotificationBuilderTest {
     fun appIdentityAndVersionMatchRelease() {
         val context = RuntimeEnvironment.getApplication()
         assertEquals("Remote", context.getString(R.string.app_name))
-        assertEquals(17, BuildConfig.VERSION_CODE)
-        assertEquals("1.3.8", BuildConfig.VERSION_NAME)
+        assertEquals(18, BuildConfig.VERSION_CODE)
+        assertEquals("1.3.9", BuildConfig.VERSION_NAME)
     }
 
     @Test @Config(sdk = [36])
@@ -49,8 +50,11 @@ class LiveIslandNotificationBuilderTest {
         assertEquals("已连接到 PC", island.content.value?.body)
         island.update(active.copy(foreground = false))
         assertEquals("处理中", island.content.value?.chip)
+        // 活跃任务全部完成后直接下岛，不再回落到常驻连接卡片。
         island.update(connected.copy(foreground = false))
-        assertEquals("远程", island.content.value?.chip)
+        assertNull(island.content.value)
+        island.update(connected)
+        assertNull(island.content.value)
 
         island.disconnect()
         island.update(connected)
@@ -72,6 +76,39 @@ class LiveIslandNotificationBuilderTest {
         island.update(connected.copy(host = "other", hostLabel = "Mac"))
         assertEquals("已连接到 Mac", island.content.value?.body)
         island.update(connected.copy(health = ConnectionHealth.Idle))
+        assertNull(island.content.value)
+    }
+
+    // 已连接卡片只停留 15 秒；任务态接管后不再回到常驻连接态。
+    @Test @Config(sdk = [36])
+    fun connectedIslandCollapsesAfter15sAndTasksTakeOver() = kotlinx.coroutines.test.runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val island = LiveIslandController(context, com.antigravity.remote.state.AppState(context), this)
+        val connected = LiveIslandController.Input("host", emptyList(), true, true, false,
+            ConnectionHealth.Connected(), "PC")
+        island.update(connected)
+        assertEquals("已连接到 PC", island.content.value?.body)
+        delay(LiveIslandController.CONNECTED_LINGER_MS - 1)
+        assertEquals("已连接到 PC", island.content.value?.body)
+        delay(2)
+        assertNull(island.content.value)
+
+        // 自动下岛后，连接状态的普通刷新不再重新弹卡片。
+        island.update(connected)
+        assertNull(island.content.value)
+
+        island.update(connected.copy(tasks = listOf(IslandTask("1", "检查"))))
+        assertEquals("处理中", island.content.value?.chip)
+        island.update(connected)
+        assertNull(island.content.value)
+        delay(LiveIslandController.CONNECTED_LINGER_MS * 2)
+        assertNull(island.content.value)
+
+        // 断连重连才重新展示一次 15 秒已连接卡片。
+        island.update(connected.copy(health = ConnectionHealth.Offline("断开")))
+        island.update(connected)
+        assertEquals("已连接到 PC", island.content.value?.body)
+        delay(LiveIslandController.CONNECTED_LINGER_MS + 1)
         assertNull(island.content.value)
     }
 

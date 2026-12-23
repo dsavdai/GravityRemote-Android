@@ -31,7 +31,8 @@ class TaskAlertNotifierTest {
         val active = LiveIslandController.Input("host", tasks, true, true, false, ConnectionHealth.Connected(), "PC")
         island.update(active)
         island.update(active.copy(tasks = emptyList()))
-        assertEquals("已连接到 PC", island.content.value?.body)
+        // 任务全部完成后灵动岛直接下岛，不再回到常驻连接态。
+        assertNull(island.content.value)
         val done = event.copy(eventKey = "chat-a:task_completed:42", replyPreview = "检查通过")
         assertTrue(notifier.post(done))
         assertFalse(notifier.post(done, remote = true))

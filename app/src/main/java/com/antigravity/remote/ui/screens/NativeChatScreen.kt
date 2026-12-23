@@ -130,28 +130,50 @@ internal fun FollowWaitingQuestion(messages: List<ChatMessage>, listState: LazyL
 @Composable
 fun NativeChatScreen(
     appState: AppState,
-    conversationId: String,
+    initialConversationId: String?,
     onBack: () -> Unit,
     onOpenProject: ((String) -> Unit)? = null,
     onNewConversation: ((String?) -> Unit)? = null,
-    isForeground: Boolean = true
+    isForeground: Boolean = true,
+    initialProjectId: String? = null,
+    onConversationCreated: ((String) -> Unit)? = null
 ) {
     val tokens = LocalSurfaceTokens.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    // 新建对话与正式会话共用一个容器：首条消息发出后只切换会话 ID，不重启页面、不重挂输入框。
+    var activeConversationId by remember(initialConversationId) { mutableStateOf(initialConversationId) }
+    val isNewChat = activeConversationId == null
+    // 空态下的只读查询占位，绝不以空串身份写入任何会话状态。
+    val conversationId = activeConversationId.orEmpty()
+    var newChatProjectId by remember {
+        mutableStateOf(
+            initialProjectId?.takeIf { it.isNotBlank() && it != RemoteConversation.GLOBAL_PROJECT_ID }
+                ?: appState.preferences.defaultNewChatProjectId
+        )
+    }
+    var showProjectPicker by remember { mutableStateOf(false) }
+    var showCreateProjectSheet by remember { mutableStateOf(false) }
+    var isCreatingConversation by remember { mutableStateOf(false) }
+
     val liveConversation = appState.conversations.firstOrNull { it.id == conversationId }
         ?: RemoteConversation(id = conversationId)
-    val projectId = liveConversation.projectIdOrGlobal
+    val projectId = if (isNewChat) {
+        newChatProjectId ?: RemoteConversation.GLOBAL_PROJECT_ID
+    } else {
+        liveConversation.projectIdOrGlobal
+    }
     val projectObj = appState.project(projectId)
-    val projectName = appState.projectDisplayName(liveConversation)
+    val projectName = if (isNewChat) appState.projectDisplayName(newChatProjectId)
+        else appState.projectDisplayName(liveConversation)
 
     val messages = appState.messages(conversationId)
     val visibleMessages = remember(messages) {
         messages.filterNot { it.role == ChatRole.ASSISTANT && !it.hasVisibleAssistantContent }
     }
     val isStreaming = appState.isStreaming(conversationId)
-    val isConversationBusy = isStreaming || liveConversation.runState.isActive
+    val isConversationBusy = isStreaming || isCreatingConversation || liveConversation.runState.isActive
     val isLoadingHistory = appState.isLoadingHistory(conversationId)
     val historyError = appState.historyError(conversationId)
     val detectedModel = appState.detectedModel(conversationId)
@@ -167,11 +189,11 @@ fun NativeChatScreen(
         }?.id ?: visibleMessages.lastOrNull { it.role == ChatRole.ASSISTANT }?.id
     }
 
-    var draft by remember(conversationId) { mutableStateOf("") }
-    var pendingAttachments by remember(conversationId) { mutableStateOf<List<PendingComposerAttachment>>(emptyList()) }
-    var selectedModel by remember(conversationId) { mutableStateOf(appState.preferences.defaultModel) }
-    var selectedPlanner by remember(conversationId) { mutableStateOf(appState.preferences.defaultOrchestratorPlanner) }
-    var selectedEffort by remember(conversationId) {
+    var draft by remember(initialConversationId) { mutableStateOf("") }
+    var pendingAttachments by remember(initialConversationId) { mutableStateOf<List<PendingComposerAttachment>>(emptyList()) }
+    var selectedModel by remember(initialConversationId) { mutableStateOf(appState.preferences.defaultModel) }
+    var selectedPlanner by remember(initialConversationId) { mutableStateOf(appState.preferences.defaultOrchestratorPlanner) }
+    var selectedEffort by remember(initialConversationId) {
         mutableStateOf(
             appState.preferences.defaultModel.clampedEffort(
                 appState.preferences.defaultEffort,
@@ -179,7 +201,7 @@ fun NativeChatScreen(
             )
         )
     }
-    var hasUserOverriddenModel by remember(conversationId) { mutableStateOf(false) }
+    var hasUserOverriddenModel by remember(initialConversationId) { mutableStateOf(false) }
 
     // 5 大原生预览与交互弹窗 + 项目联动弹窗
     var selectedArtifact by remember { mutableStateOf<ArtifactItem?>(null) }
@@ -194,7 +216,7 @@ fun NativeChatScreen(
 
     var shouldAutoFollowBottom by remember { mutableStateOf(true) }
     var pendingScrollNonce by remember { mutableIntStateOf(0) }
-    var hasCompletedInitialLoad by remember(conversationId) { mutableStateOf(false) }
+    var hasCompletedInitialLoad by remember(initialConversationId) { mutableStateOf(false) }
 
     // 精确基于可视末项底部像素偏移判定是否在底部，避免阅读超长单条回复上半部分时被反拽回底部
     val isNearBottom by remember {
@@ -224,7 +246,7 @@ fun NativeChatScreen(
         selectedEffort = det.model.clampedEffort(det.effort, det.orchestratorPlanner)
     }
 
-    if (isForeground) DisposableEffect(conversationId) {
+    if (isForeground && !isNewChat) DisposableEffect(conversationId) {
         appState.activeConversationId = conversationId
         appState.viewingConversationId = conversationId
         onDispose {
@@ -234,17 +256,24 @@ fun NativeChatScreen(
         }
     }
 
-    LaunchedEffect(conversationId, isForeground) {
+    LaunchedEffect(activeConversationId, isForeground) {
+        val target = activeConversationId ?: return@LaunchedEffect
         if (!isForeground) return@LaunchedEffect
         hasUserOverriddenModel = false
         detectedModel?.let { applyDetected(it) }
-        appState.markConversationViewed(conversationId)
-        val histJob = async { appState.loadConversationHistory(conversationId) }
-        val telJob = async { appState.loadConversationTelemetry(conversationId) }
+        appState.markConversationViewed(target)
+        val histJob = async { appState.loadConversationHistory(target) }
+        val telJob = async { appState.loadConversationTelemetry(target) }
         histJob.await()
         telJob.await()
-        appState.markConversationViewed(conversationId)
+        appState.markConversationViewed(target)
         hasCompletedInitialLoad = true
+    }
+
+    LaunchedEffect(Unit) {
+        if (isNewChat && appState.projects.isEmpty()) {
+            appState.refreshProjects(includeSidecars = false, force = false)
+        }
     }
 
     LaunchedEffect(visibleMessages.size, liveConversation.updatedEpochMs) {
@@ -292,19 +321,44 @@ fun NativeChatScreen(
     fun sendCurrentDraft() {
         val trimmed = draft.trim()
         val files = pendingAttachments
-        if (trimmed.isEmpty() && files.isEmpty()) return
+        if ((trimmed.isEmpty() && files.isEmpty()) || isCreatingConversation) return
         draft = ""
         pendingAttachments = emptyList()
         shouldAutoFollowBottom = true
         pendingScrollNonce += 1
-        appState.sendNativeMessage(
-            text = trimmed,
-            conversationId = conversationId,
-            model = selectedModel,
-            effort = selectedEffort,
-            orchestratorPlanner = selectedPlanner,
-            attachments = files
-        )
+        val existingId = activeConversationId
+        if (existingId != null) {
+            appState.sendNativeMessage(
+                text = trimmed,
+                conversationId = existingId,
+                model = selectedModel,
+                effort = selectedEffort,
+                orchestratorPlanner = selectedPlanner,
+                attachments = files
+            )
+            return
+        }
+        // 新建对话：原地创建会话并绑定 ID，输入框与页面容器全程不重建。
+        isCreatingConversation = true
+        scope.launch {
+            val created = appState.createConversation(
+                title = null,
+                projectId = newChatProjectId,
+                model = selectedModel,
+                effort = selectedModel.clampedEffort(selectedEffort, selectedPlanner),
+                orchestratorPlanner = selectedPlanner,
+                initialPrompt = trimmed,
+                initialAttachments = files
+            )
+            isCreatingConversation = false
+            if (created != null) {
+                activeConversationId = created.id
+                onConversationCreated?.invoke(created.id)
+            } else {
+                if (draft.isEmpty()) draft = trimmed
+                if (pendingAttachments.isEmpty()) pendingAttachments = files
+            }
+        }
     }
 
     Scaffold(
@@ -314,12 +368,12 @@ fun NativeChatScreen(
                 windowInsets = TopAppBarDefaults.windowInsets,
                 title = {
                     Column(
-                        modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = onOpenProject != null) {
-                            onOpenProject?.invoke(projectId)
+                        modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = isNewChat || onOpenProject != null) {
+                            if (isNewChat) showProjectPicker = true else onOpenProject?.invoke(projectId)
                         }
                     ) {
                         Text(
-                            text = liveConversation.displayTitle,
+                            text = if (isNewChat) "新对话" else liveConversation.displayTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.primaryText,
@@ -360,9 +414,9 @@ fun NativeChatScreen(
                                 }
                                 else -> {
                                     Icon(
-                                        imageVector = if (liveConversation.isGlobalProject) Icons.Rounded.Public else Icons.Rounded.Folder,
+                                        imageVector = if (projectId == RemoteConversation.GLOBAL_PROJECT_ID) Icons.Rounded.Public else Icons.Rounded.Folder,
                                         contentDescription = null,
-                                        tint = if (liveConversation.isGlobalProject) tokens.tertiaryText else tokens.accentText,
+                                        tint = if (projectId == RemoteConversation.GLOBAL_PROJECT_ID) tokens.tertiaryText else tokens.accentText,
                                         modifier = Modifier.size(11.5.dp)
                                     )
                                     Text(
@@ -387,7 +441,7 @@ fun NativeChatScreen(
                     }
                 },
                 actions = {
-                    Box {
+                    if (!isNewChat) Box {
                         IconButton(onClick = { showMoreMenu = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -584,7 +638,7 @@ fun NativeChatScreen(
                                     ) {
                                         AntigravityAppIconBadge(size = 46.dp)
                                         Text(
-                                            text = liveConversation.displayTitle,
+                                            text = if (isNewChat) "新对话" else liveConversation.displayTitle,
                                             fontSize = 19.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = tokens.primaryText,
@@ -594,15 +648,15 @@ fun NativeChatScreen(
                                             modifier = Modifier
                                                 .clip(CircleShape)
                                                 .background(tokens.subtleFill)
-                                                .heightIn(min = 48.dp).clickable(enabled = onOpenProject != null) {
-                                                    onOpenProject?.invoke(projectId)
+                                                .heightIn(min = 48.dp).clickable(enabled = isNewChat || onOpenProject != null) {
+                                                    if (isNewChat) showProjectPicker = true else onOpenProject?.invoke(projectId)
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (liveConversation.isGlobalProject) Icons.Rounded.Public else Icons.Rounded.Folder,
+                                                imageVector = if (projectId == RemoteConversation.GLOBAL_PROJECT_ID) Icons.Rounded.Public else Icons.Rounded.Folder,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(13.dp)
@@ -755,6 +809,8 @@ fun NativeChatScreen(
                     placeholder = "输入信息",
                     isStreaming = isConversationBusy,
                     allowQueueWhileStreaming = true,
+                    showContextButton = !isNewChat,
+                    autoFocus = isNewChat,
                     availablePlanners = appState.availableOrchestratorPlanners,
                     telemetry = appState.telemetry(conversationId),
                     fallbackStudioOverview = appState.studioOverview,
@@ -772,7 +828,7 @@ fun NativeChatScreen(
                         scope.launch { appState.loadConversationTelemetry(conversationId) }
                     },
                     onSend = { sendCurrentDraft() },
-                    onStop = { appState.cancelNativeStream(conversationId) }
+                    onStop = { if (!isNewChat) appState.cancelNativeStream(conversationId) }
                 )
             }
         }
@@ -902,6 +958,37 @@ fun NativeChatScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    // 新建对话的目标项目选择与就地新建项目
+    if (isNewChat && showProjectPicker) {
+        QuickProjectPickerSheet(
+            appState = appState,
+            selectedProjectId = newChatProjectId,
+            onSelectProject = { pid ->
+                newChatProjectId = pid
+                appState.updatePreferences { it.withDefaultNewChatProject(pid) }
+                showProjectPicker = false
+            },
+            onCreateProject = {
+                showProjectPicker = false
+                showCreateProjectSheet = true
+            },
+            onDismiss = { showProjectPicker = false }
+        )
+    }
+
+    if (isNewChat && showCreateProjectSheet) {
+        ProjectEditorSheet(
+            appState = appState,
+            existingProject = null,
+            onDismiss = { showCreateProjectSheet = false },
+            onSaved = { created ->
+                newChatProjectId = created.id
+                appState.updatePreferences { it.withDefaultNewChatProject(created.id) }
+                showCreateProjectSheet = false
             }
         )
     }

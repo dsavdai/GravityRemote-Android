@@ -176,7 +176,6 @@ class AppState(private val context: Context) {
         private set
     var lastSelectedProjectId by mutableStateOf<String?>(null)
         private set
-    var selectedQuickProjectId by mutableStateOf<String?>(null)
 
     var conversations by mutableStateOf<List<RemoteConversation>>(emptyList())
         private set
@@ -448,7 +447,9 @@ class AppState(private val context: Context) {
             ) return
             projects = resp.projects
             // Only a successful, current response can invalidate the saved selection.
-            val validated = preferences.validatedProjectScope(projects.map { it.id })
+            val projectIds = projects.map { it.id }
+            val validated = preferences.validatedProjectScope(projectIds)
+                .validatedDefaultNewChatProject(projectIds)
             if (validated != preferences) updatePreferences { validated }
             if (!resp.defaultProjectDir.isNullOrBlank()) {
                 defaultProjectDir = resp.defaultProjectDir
@@ -582,9 +583,6 @@ class AppState(private val context: Context) {
             }
             if (selectedConversationProjectFilter == projectId) {
                 selectedConversationProjectFilter = null
-            }
-            if (selectedQuickProjectId == projectId) {
-                selectedQuickProjectId = null
             }
             if (lastSelectedProjectId == projectId) {
                 lastSelectedProjectId = null
@@ -801,7 +799,6 @@ class AppState(private val context: Context) {
         lastProjectsSyncAtMs = 0L
         defaultProjectDir = ""
         lastSelectedProjectId = null
-        selectedQuickProjectId = null
         selectedConversationProjectFilter = null
         consecutiveOfflineChecks = 0
     }

@@ -46,11 +46,11 @@ class AntigravityModelTest {
             m.resolvedModelId(ThinkingEffortLevel.LOW, OrchestratorPlannerModel.ARGON)
         )
         assertEquals(
-            "编排器 · Neon · 极高",
+            "Orchestrator (Neon) · 极高",
             m.displaySummary(ThinkingEffortLevel.EXTRA, OrchestratorPlannerModel.NEON)
         )
         assertEquals(
-            "编排器 · Carbon · 高",
+            "Orchestrator (Carbon) · 高",
             m.displaySummary(ThinkingEffortLevel.EXTRA, OrchestratorPlannerModel.CARBON)
         )
     }
